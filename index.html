@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
+  <title>Carte interactive des zones blanches VE en France</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box }
+    body { font-family: monospace; background:#070B14; color:#E2E8F0 }
+
+    /* ── HEADER ── */
+    #header {
+      padding:.7rem 2rem;
+      background:#0D1320;
+      border-bottom:1px solid rgba(0,212,255,.2);
+      display:flex; align-items:center; justify-content:space-between;
+      height:52px;
+    }
+    #header h1 { font-size:1.05rem; color:#00D4FF }
+    #header p  { font-size:.72rem; color:#64748B }
+
+    /* ── NAVBAR SECTIONS ── */
+    #navbar {
+      background:#080D1A;
+      border-bottom:1px solid rgba(0,212,255,.15);
+      display:flex;
+      align-items:center;
+      padding:0 2rem;
+      height:38px;
+      gap:4px;
+      position:relative;
+      z-index:1000;
+    }
+    .nav-btn {
+      background:none;
+      border:none;
+      color:#64748B;
+      font-family:monospace;
+      font-size:.7rem;
+      letter-spacing:.12em;
+      text-transform:uppercase;
+      padding:6px 14px;
+      cursor:pointer;
+      border-radius:4px;
+      transition:all .2s;
+      position:relative;
+    }
+    .nav-btn:hover { color:#00D4FF; background:rgba(0,212,255,.06) }
+    .nav-btn.active {
+      color:#00D4FF;
+      background:rgba(0,212,255,.1);
+    }
+    .nav-btn.active::after {
+      content:'';
+      position:absolute;
+      bottom:-1px; left:0; right:0;
+      height:2px;
+      background:#00D4FF;
+      border-radius:2px 2px 0 0;
+    }
+
+    /* ── CARTE LABEL dans navbar ── */
+    .nav-carte {
+      color:#00FF88;
+      font-size:.7rem;
+      letter-spacing:.12em;
+      text-transform:uppercase;
+      padding:6px 14px;
+      border:1px solid rgba(0,255,136,.25);
+      border-radius:4px;
+      margin-right:8px;
+    }
+
+    /* ── PANNEAU LATERAL ── */
+    #side-panel {
+      position:fixed;
+      top:90px; /* header + navbar */
+      left:0;
+      width:420px;
+      height:calc(100vh - 90px);
+      background:#0A0F1E;
+      border-right:1px solid rgba(0,212,255,.2);
+      z-index:999;
+      transform:translateX(-100%);
+      transition:transform .35s cubic-bezier(.4,0,.2,1);
+      overflow-y:auto;
+      padding:28px 28px 40px;
+    }
+    #side-panel.open { transform:translateX(0) }
+
+    #panel-title {
+      font-size:.75rem;
+      letter-spacing:.18em;
+      text-transform:uppercase;
+      color:#00D4FF;
+      margin-bottom:6px;
+    }
+    #panel-heading {
+      font-size:1.5rem;
+      color:#E2E8F0;
+      margin-bottom:18px;
+      line-height:1.4;
+    }
+    #panel-body {
+      font-size:.95rem;
+      color:#94A3B8;
+      line-height:1.9;
+    }
+    #panel-body h4 {
+      color:#00D4FF;
+      font-size:.88rem;
+      letter-spacing:.1em;
+      text-transform:uppercase;
+      margin:20px 0 8px;
+    }
+    #panel-body p { margin-bottom:12px }
+    #panel-body ul { padding-left:16px; margin-bottom:12px }
+    #panel-body ul li { margin-bottom:6px }
+    #panel-body .stat-box {
+      background:#0D1320;
+      border:1px solid rgba(0,212,255,.2);
+      border-radius:6px;
+      padding:12px 16px;
+      margin:12px 0;
+      display:flex;
+      align-items:center;
+      gap:14px;
+    }
+    #panel-body .stat-num {
+      font-size:1.6rem;
+      color:#FF6B35;
+      font-weight:bold;
+      white-space:nowrap;
+    }
+    #panel-body .stat-label { font-size:.75rem; color:#64748B }
+    #panel-body .tag {
+      display:inline-block;
+      background:rgba(0,212,255,.1);
+      border:1px solid rgba(0,212,255,.25);
+      color:#00D4FF;
+      border-radius:4px;
+      padding:2px 8px;
+      font-size:.7rem;
+      margin:2px 3px 2px 0;
+    }
+    .close-btn {
+      position:absolute;
+      top:16px; right:16px;
+      background:none;
+      border:1px solid rgba(0,212,255,.2);
+      color:#64748B;
+      cursor:pointer;
+      border-radius:4px;
+      padding:4px 8px;
+      font-size:.75rem;
+      font-family:monospace;
+      transition:all .2s;
+    }
+    .close-btn:hover { color:#00D4FF; border-color:#00D4FF }
+
+    /* ── MAP ── */
+    #map-wrap {
+      position:relative;
+      height:calc(100vh - 90px);
+      transition:margin-left .35s cubic-bezier(.4,0,.2,1);
+    }
+    #map-wrap.shifted { margin-left:420px }
+    #map { height:100% }
+
+    /* ── INFO / LEGEND ── */
+    .info-box {
+      background:#0D1320;
+      border:1px solid rgba(0,212,255,.3);
+      border-radius:8px;
+      padding:10px 14px;
+      font-size:13px;
+      line-height:1.8;
+      color:#E2E8F0;
+      min-width:200px;
+    }
+    .info-box h3 { color:#00D4FF; margin-bottom:6px; font-size:13px }
+    .legend {
+      background:#0D1320;
+      border:1px solid rgba(0,212,255,.2);
+      border-radius:8px;
+      padding:12px;
+      font-size:13px;
+    }
+    .legend-item {
+      display:flex; align-items:center; gap:8px;
+      margin-bottom:6px; color:#94A3B8;
+    }
+    .dot { width:12px; height:12px; border-radius:50%; flex-shrink:0 }
+    /* ── ANIMATION PULSE ── */
+@keyframes pulseRing {
+  0%   { transform: scale(1);   opacity: .7 }
+  70%  { transform: scale(2.8); opacity: .15 }
+  100% { transform: scale(3);   opacity: 0 }
+}
+@keyframes pulseDot {
+  0%, 100% { opacity: .9 }
+  50%       { opacity: .6 }
+}
+.pulse-wrap { position:relative }
+.pulse-dot  {
+  position:absolute; inset:0;
+  border-radius:50%;
+  animation: pulseDot 2s ease-in-out infinite;
+}
+.pulse-ring {
+  position:absolute;
+  border-radius:50%;
+  border:2px solid;
+  animation: pulseRing 2s ease-out infinite;
+  opacity:0;
+  /* centré par rapport au dot */
+  top:50%; left:50%;
+  transform-origin:center;
+}
+
+/* ── RESPONSIVE MOBILE ── */
+@media (max-width: 768px) {
+  #header h1 { font-size:.85rem }
+  #header p  { display:none }
+
+  #navbar { padding:0 .5rem; gap:2px; overflow-x:auto }
+  .nav-btn { font-size:.6rem; padding:5px 8px; white-space:nowrap }
+  .nav-carte { font-size:.6rem; padding:5px 8px }
+
+  #side-panel {
+    width:100%;
+    height:60vh;
+    top:auto;
+    bottom:0;
+    left:0;
+    transform:translateY(100%);
+    border-right:none;
+    border-top:1px solid rgba(0,212,255,.2);
+  }
+  #side-panel.open { transform:translateY(0) }
+
+  #map-wrap.shifted {
+    margin-left:0;
+    height:40vh;
+  }
+  #map { height:100% }
+}
+
+/* ── SQL MODAL ── */
+#sql-modal {
+  display:none;
+  position:fixed;
+  inset:0;
+  background:rgba(0,0,0,.75);
+  z-index:9999;
+  align-items:center;
+  justify-content:center;
+}
+#sql-modal.open { display:flex }
+#sql-box {
+  background:#0D1320;
+  border:1px solid rgba(0,212,255,.3);
+  border-radius:10px;
+  padding:24px;
+  width:90%;
+  max-width:650px;
+  max-height:80vh;
+  overflow-y:auto;
+  position:relative;
+}
+#sql-box h3 { color:#00D4FF; margin-bottom:14px; font-size:.8rem; letter-spacing:.12em }
+#sql-box pre {
+  font-family:monospace;
+  font-size:.78rem;
+  color:#E2E8F0;
+  line-height:1.8;
+  white-space:pre-wrap;
+}
+#sql-box .kw  { color:#00D4FF }
+#sql-box .fn  { color:#FFD700 }
+#sql-box .cm  { color:#475569 }
+#sql-close {
+  position:absolute;
+  top:12px; right:12px;
+  background:none;
+  border:1px solid rgba(0,212,255,.2);
+  color:#64748B;
+  cursor:pointer;
+  border-radius:4px;
+  padding:3px 8px;
+  font-family:monospace;
+  font-size:.75rem;
+}
+#sql-close:hover { color:#00D4FF; border-color:#00D4FF }
+.btn-sql {
+  display:inline-block;
+  margin-top:16px;
+  background:rgba(0,212,255,.08);
+  border:1px solid rgba(0,212,255,.3);
+  color:#00D4FF;
+  font-family:monospace;
+  font-size:.75rem;
+  padding:8px 16px;
+  border-radius:6px;
+  cursor:pointer;
+  transition:all .2s;
+  letter-spacing:.05em;
+}
+.btn-sql:hover { background:rgba(0,212,255,.18) }
+  </style>
+</head>
+<body>
+
+<!-- HEADER -->
+<div id="header">
+  <div>
+    <h1>⚡ Zones Blanches Bornes VE France</h1>
+    <p>Communes sans borne de recharge · Score = Distance × Population</p>
+  </div>
+  <p id="counter" style="color:#00FF88;font-size:.8rem">Chargement...</p>
+</div>
+
+<!-- NAVBAR -->
+<div id="navbar">
+  <span class="nav-carte">🗺 CARTE</span>
+  <button class="nav-btn" data-section="introduction">Introduction</button>
+  <button class="nav-btn" data-section="problemes">Problèmes</button>
+  <button class="nav-btn" data-section="analyse">Analyse</button>
+  <button class="nav-btn" data-section="interpretation">Interprétation</button>
+  <button class="nav-btn" data-section="sources">Sources</button>
+</div>
+
+<!-- PANNEAU LATERAL -->
+<div id="side-panel">
+  <button class="close-btn" id="close-btn">✕ Fermer</button>
+  <div id="panel-title"></div>
+  <div id="panel-heading"></div>
+  <div id="panel-body"></div>
+</div>
+
+<!-- MAP -->
+<div id="map-wrap">
+  <div id="map"></div>
+</div>
+
+<script>
+// ── CONTENU DES SECTIONS ──────────────────────────────────────────────────
+const sections = {
+  introduction: {
+    label: 'Introduction',
+    heading: 'Contexte & Objectifs du projet',
+    body: `
+      <p>Ce projet s'inscrit dans une démarche d'analyse spatiale appliquée à la <strong style="color:#E2E8F0">transition énergétique</strong>. Il vise à identifier les communes françaises les plus défavorisées en matière d'accès aux bornes de recharge pour véhicules électriques.</p>
+      <h4>Qu'est-ce qu'une zone blanche VE ?</h4>
+      <p>Une <strong style="color:#00D4FF">zone blanche VE</strong> est une commune ne disposant d'aucune borne de recharge publique dans un rayon jugé raisonnable. Ces zones freinent l'adoption du véhicule électrique dans les territoires ruraux et périurbains.</p>
+      <h4>Objectif principal</h4>
+      <p>Calculer un <strong style="color:#FF6B35">score de priorité</strong> combinant la distance à la borne la plus proche et la population de chaque commune, afin de cibler les zones nécessitant une infrastructure en urgence.</p>
+      <div class="stat-box">
+        <div class="stat-num">35 000+</div>
+        <div><div style="color:#E2E8F0;font-size:.8rem">communes analysées</div><div class="stat-label">sur l'ensemble du territoire métropolitain</div></div>
+      </div>
+      <h4>Technologies utilisées</h4>
+      <span class="tag">PostgreSQL</span><span class="tag">PostGIS</span><span class="tag">Leaflet.js</span><span class="tag">Python</span><span class="tag">CSV</span>
+    `
+  },
+  problemes: {
+    label: 'Problèmes',
+    heading: 'Problématiques identifiées',
+    body: `
+      <h4>1. Inégalités territoriales</h4>
+      <p>La répartition des bornes de recharge est fortement concentrée dans les zones urbaines et périurbaines, laissant de vastes territoires ruraux sans accès.</p>
+      <div class="stat-box">
+        <div class="stat-num">+42 km</div>
+        <div><div style="color:#E2E8F0;font-size:.8rem">distance moyenne</div><div class="stat-label">dans les communes les plus isolées</div></div>
+      </div>
+      <h4>2. Frein à l'adoption du VE</h4>
+      <p>L'absence d'infrastructure locale constitue un obstacle psychologique et pratique majeur pour les ménages souhaitant passer au véhicule électrique.</p>
+      <h4>3. Communes prioritaires non identifiées</h4>
+      <p>Sans analyse spatiale, les décisions d'implantation reposent sur des critères économiques seuls, ignorant les besoins réels des populations éloignées.</p>
+      <h4>4. Données fragmentées</h4>
+      <ul>
+        <li>Les sources de données bornes (IRVE) sont incomplètes</li>
+        <li>Les coordonnées des communes nécessitent un géocodage</li>
+        <li>La jointure spatiale est complexe sans PostGIS</li>
+      </ul>
+    `
+  },
+  analyse: {
+    label: 'Analyse',
+    heading: 'Méthodologie & Analyse des données',
+    body: `
+      <h4>Formule du score de priorité</h4>
+      <div style="background:#0D1320;border:1px solid rgba(255,107,53,.3);border-radius:6px;padding:14px;margin:10px 0;text-align:center">
+        <span style="color:#FF6B35;font-size:1rem;letter-spacing:.05em">Score = Distance (km) × Population</span>
+      </div>
+      <p>Plus le score est élevé, plus la commune est peuplée ET éloignée d'une borne donc prioritaire pour une installation.</p>
+      <h4>Catégories de score</h4>
+      <ul>
+        <li><span style="color:#FF3366">● Critique</span> Score &gt; 70 000</li>
+        <li><span style="color:#FF6B35">● Élevé</span> Entre 40 000 et 70 000</li>
+        <li><span style="color:#FFD700">● Moyen</span> Entre 20 000 et 40 000</li>
+        <li><span style="color:#00FF88">● Faible</span> Inférieur à 20 000</li>
+      </ul>
+      <h4>Pipeline de traitement</h4>
+      <p>1. Importation des données IRVE (bornes publiques) dans PostgreSQL<br>
+         2. Jointure spatiale avec la table des communes via PostGIS (<code style="color:#00D4FF">ST_Distance</code>)<br>
+         3. Calcul du score et export CSV<br>
+         4. Visualisation Leaflet avec cercles proportionnels</p>
+      <button class="btn-sql" onclick="document.getElementById('sql-modal').classList.add('open')">
+            ⬡ Voir le code SQL PostGIS
+      </button>
+      <div class="stat-box">
+        <div class="stat-num">~8 s</div>
+        <div><div style="color:#E2E8F0;font-size:.8rem">temps de requête PostGIS</div><div class="stat-label">pour l'ensemble du territoire</div></div>
+      </div>
+    `
+  },
+  interpretation: {
+    label: 'Interprétation',
+    heading: 'Lecture & Interprétation de la carte',
+    body: `
+      <h4>Comment lire cette carte ?</h4>
+      <p>Chaque point représente une commune sans borne de recharge à proximité. La <strong style="color:#E2E8F0">taille</strong> et la <strong style="color:#E2E8F0">couleur</strong> du cercle indiquent l'urgence d'y implanter une infrastructure.</p>
+      <h4>Zones critiques observées</h4>
+      <p>Les concentrations de points <span style="color:#FF3366">rouges</span> se situent principalement dans :</p>
+      <ul>
+        <li>Le Massif Central (Creuse, Cantal, Lozère)</li>
+        <li>Certaines zones de Normandie intérieure</li>
+        <li>Le nord de la Bretagne rurale</li>
+      </ul>
+      <h4>Limites de l'analyse</h4>
+      <ul>
+        <li>Les bornes privées (domicile, entreprises) ne sont pas comptabilisées</li>
+        <li>La densité du réseau routier n'est pas prise en compte</li>
+        <li>Les données IRVE peuvent présenter un délai de mise à jour</li>
+      </ul>
+      <h4>Recommandation</h4>
+      <p>Prioriser les <strong style="color:#FF3366">communes critiques</strong> de plus de 2 000 habitants situées à plus de 20 km d'une borne existante pour maximiser l'impact des nouvelles installations.</p>
+    `
+  },
+  sources: {
+    label: 'Sources',
+    heading: 'Sources de données & Références',
+    body: `
+      <h4>Données principales</h4>
+      <ul>
+        <li><strong style="color:#E2E8F0">IRVE</strong> Infrastructures de Recharge pour Véhicules Électriques<br><span class="tag">data.gouv.fr</span></li>
+        <li><strong style="color:#E2E8F0">Communes françaises</strong> Coordonnées et population<br><span class="tag">INSEE</span> <span class="tag">GeoAPI</span></li>
+        <li><strong style="color:#E2E8F0">Contours géographiques</strong> France & Départements<br><span class="tag">github.com/gregoiredavid</span></li>
+      </ul>
+      <h4>Outils & Technologies</h4>
+      <ul>
+        <li><span class="tag">PostgreSQL 15</span> Système de base de données</li>
+        <li><span class="tag">PostGIS 3.4</span> Extension spatiale</li>
+        <li><span class="tag">Leaflet.js 1.9</span> Cartographie web</li>
+        <li><span class="tag">PapaParse</span> Lecture CSV côté client</li>
+        <li><span class="tag">CartoDB Dark</span> Fond de carte</li>
+      </ul>
+      <h4>Références académiques</h4>
+      <p>Analyse basée sur les principes de l'accessibilité spatiale (Hansen, 1959) et adaptée aux enjeux de la mobilité électrique en France métropolitaine.</p>
+      <div class="stat-box">
+        <div class="stat-num">2025</div>
+        <div><div style="color:#E2E8F0;font-size:.8rem">Année des données</div><div class="stat-label">Dernière mise à jour IRVE</div></div>
+      </div>
+    `
+  }
+};
+
+// ── LOGIQUE PANNEAU ───────────────────────────────────────────────────────
+const panel    = document.getElementById('side-panel');
+const mapWrap  = document.getElementById('map-wrap');
+const navBtns  = document.querySelectorAll('.nav-btn');
+let activeSection = null;
+
+function openSection(key) {
+  const s = sections[key];
+  document.getElementById('panel-title').textContent   = s.label.toUpperCase();
+  document.getElementById('panel-heading').textContent = s.heading;
+  document.getElementById('panel-body').innerHTML      = s.body;
+  panel.classList.add('open');
+  mapWrap.classList.add('shifted');
+  navBtns.forEach(b => b.classList.toggle('active', b.dataset.section === key));
+  activeSection = key;
+  setTimeout(() => map.invalidateSize(), 360);
+}
+
+function closePanel() {
+  panel.classList.remove('open');
+  mapWrap.classList.remove('shifted');
+  navBtns.forEach(b => b.classList.remove('active'));
+  activeSection = null;
+  setTimeout(() => map.invalidateSize(), 360);
+}
+
+navBtns.forEach(btn => {
+  btn.addEventListener('click', () => {
+    if (activeSection === btn.dataset.section) {
+      closePanel();
+    } else {
+      openSection(btn.dataset.section);
+    }
+  });
+});
+
+document.getElementById('close-btn').addEventListener('click', closePanel);
+
+// ── INITIALISATION CARTE ──────────────────────────────────────────────────
+const map = L.map('map', { center:[46.5,2.5], zoom:6 });
+
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  attribution:'© OpenStreetMap © CARTO', maxZoom:18
+}).addTo(map);
+
+// ── CONTOURS DE LA FRANCE ─────────────────────────────────────────────────
+fetch('https://raw.githubusercontent.com/gregoiredavid/france-geojson/master/metropole.geojson')
+  .then(r => r.json())
+  .then(geojson => {
+    L.geoJSON(geojson, {
+      style: { color:'#00D4FF', weight:2, opacity:.7, fillColor:'#00D4FF', fillOpacity:.04 },
+      interactive: false
+    }).addTo(map);
+  });
+
+// ── CONTOURS DES DÉPARTEMENTS ─────────────────────────────────────────────
+fetch('https://raw.githubusercontent.com/gregoiredavid/france-geojson/master/departements.geojson')
+  .then(r => r.json())
+  .then(geojson => {
+    L.geoJSON(geojson, {
+      style: { color:'#94A3B8', weight:1, opacity:.8, fillOpacity:0 },
+      interactive: false
+    }).addTo(map);
+  });
+
+// ── COULEUR / RAYON ───────────────────────────────────────────────────────
+function getColor(score) {
+  if (score > 70000) return '#FF3366';
+  if (score > 40000) return '#FF6B35';
+  if (score > 20000) return '#FFD700';
+  return '#00FF88';
+}
+function getRadius(score) {
+  if (score > 70000) return 14;
+  if (score > 40000) return 10;
+  if (score > 20000) return  8;
+  return 6;
+}
+
+// ── INFO BOX ─────────────────────────────────────────────────────────────
+const info = L.control({ position:'topright' });
+info.onAdd = function() {
+  this._div = L.DomUtil.create('div','info-box');
+  this.update();
+  return this._div;
+};
+info.update = function(props) {
+  this._div.innerHTML = props
+    ? `<h3>${props.nom}</h3>
+       Département : <b>${props.departement}</b><br>
+       Population : <b>${parseInt(props.population).toLocaleString('fr-FR')} hab.</b><br>
+       Distance borne : <b>${parseFloat(props.dist_borne_km).toFixed(2)} km</b><br>
+       Score priorité : <b style="color:#FF6B35">${parseInt(props.score_priorite).toLocaleString('fr-FR')}</b>`
+    : '<h3>Zones Blanches VE</h3>Survolez un point pour les détails';
+};
+info.addTo(map);
+
+// ── LÉGENDE ──────────────────────────────────────────────────────────────
+const legend = L.control({ position:'bottomright' });
+legend.onAdd = function() {
+  const div = L.DomUtil.create('div','legend');
+  div.innerHTML = `
+    <b style="color:#00D4FF;font-size:12px">Score de priorité</b><br><br>
+    <div class="legend-item"><div class="dot" style="background:#FF3366"></div> &gt; 70 000: Critique</div>
+    <div class="legend-item"><div class="dot" style="background:#FF6B35"></div> 40 000 à 70 000: Élevé</div>
+    <div class="legend-item"><div class="dot" style="background:#FFD700"></div> 20 000 à 40 000: Moyen</div>
+    <div class="legend-item"><div class="dot" style="background:#00FF88"></div> &lt; 20 000: Faible</div>
+  `;
+  return div;
+};
+legend.addTo(map);
+
+// ── CHARGEMENT CSV ────────────────────────────────────────────────────────
+Papa.parse('zones_blanches_prioritaires.csv', {
+  download: true,
+  header: true,
+  complete: function(results) {
+    const data = results.data.filter(r => r.nom && r.latitude && r.longitude);
+    document.getElementById('counter').textContent = `${data.length} communes chargées`;
+
+    data.forEach(row => {
+      const lat = parseFloat(row.latitude);
+      const lng = parseFloat(row.longitude);
+      if (isNaN(lat) || isNaN(lng)) return;
+
+   const score  = parseInt(row.score_priorite) || 0;
+      const color  = getColor(score);
+      const r      = getRadius(score);
+      const size   = r * 2;
+      // décalage aléatoire pour que les ondes ne battent pas toutes ensemble
+      const delay  = (Math.random() * 1.8).toFixed(2);
+      const speed  = (1.6 + Math.random() * 0.8).toFixed(2);
+
+      const icon = L.divIcon({
+        className: '',
+        html: `
+          <div class="pulse-wrap" style="width:${size}px;height:${size}px">
+            <div class="pulse-dot"
+                 style="background:${color};
+                        animation-duration:${speed}s;
+                        animation-delay:-${delay}s"></div>
+            <div class="pulse-ring"
+                 style="color:${color};
+                        border-color:${color};
+                        width:${size}px; height:${size}px;
+                        margin-left:-${r}px; margin-top:-${r}px;
+                        animation-duration:${speed}s;
+                        animation-delay:-${delay}s"></div>
+          </div>`,
+        iconSize:   [size, size],
+        iconAnchor: [r, r],
+        popupAnchor:[0, -r]
+      });
+
+      const marker = L.marker([lat, lng], { icon });
+
+      marker.on('mouseover', () => info.update(row));
+      marker.on('mouseout',  () => info.update());
+      marker.bindPopup(`
+        <div style="font-family:monospace;font-size:12px;line-height:1.8;min-width:180px">
+          <b style="color:#00D4FF;font-size:14px">${row.nom}</b><br>
+          Département <b>${row.departement}</b><br>
+          Population : <b>${parseInt(row.population).toLocaleString('fr-FR')} hab.</b><br>
+          Distance : <b>${parseFloat(row.dist_borne_km).toFixed(2)} km</b><br>
+          Score : <b style="color:#FF6B35">${parseInt(row.score_priorite).toLocaleString('fr-FR')}</b>
+        </div>
+      `);
+      marker.addTo(map);
+    });
+  }
+});
+
+document.getElementById('sql-close').addEventListener('click', () => {
+  document.getElementById('sql-modal').classList.remove('open');
+});
+document.getElementById('sql-modal').addEventListener('click', (e) => {
+  if (e.target.id === 'sql-modal')
+    document.getElementById('sql-modal').classList.remove('open');
+});
+
+</script>
+<!-- SQL MODAL -->
+<div id="sql-modal">
+  <div id="sql-box">
+    <button id="sql-close" onclick="document.getElementById('sql-modal').classList.remove('open')">✕ Fermer</button>
+    <h3>⬡ REQUÊTE POSTGIS ZONES BLANCHES VE</h3>
+    <pre><span class="cm">-- 1. Distance à la borne la plus proche</span>
+<span class="kw">WITH</span> distances <span class="kw">AS</span> (
+  <span class="kw">SELECT</span>
+    c.insee_com,
+    c.nom,
+    c.departement,
+    c.population,
+    <span class="fn">MIN</span>(
+      <span class="fn">ST_Distance</span>(
+        c.geom::geography,
+        b.geom::geography
+      ) / 1000
+    ) <span class="kw">AS</span> dist_borne_km
+  <span class="kw">FROM</span> communes c
+  <span class="kw">LEFT JOIN</span> bornes_irve b
+    <span class="kw">ON ST_DWithin</span>(c.geom::geography, b.geom::geography, 100000)
+  <span class="kw">GROUP BY</span> c.insee_com, c.nom, c.departement, c.population
+),
+
+<span class="cm">-- 2. Calcul du score de priorité</span>
+scored <span class="kw">AS</span> (
+  <span class="kw">SELECT</span> *,
+    <span class="fn">ROUND</span>(dist_borne_km * population) <span class="kw">AS</span> score_priorite
+  <span class="kw">FROM</span> distances
+  <span class="kw">WHERE</span> dist_borne_km > 5
+)
+
+<span class="cm">-- 3. Export des zones prioritaires</span>
+<span class="kw">SELECT</span>
+  nom, departement, population,
+  <span class="fn">ROUND</span>(dist_borne_km::numeric, 2) <span class="kw">AS</span> dist_borne_km,
+  score_priorite,
+  <span class="fn">ST_Y</span>(geom) <span class="kw">AS</span> latitude,
+  <span class="fn">ST_X</span>(geom) <span class="kw">AS</span> longitude
+<span class="kw">FROM</span> scored
+<span class="kw">ORDER BY</span> score_priorite <span class="kw">DESC</span>;</pre>
+  </div>
+</div>
+</body>
+</html>
